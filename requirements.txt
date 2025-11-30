@@ -1,0 +1,10 @@
+# R package requirements for US Military Spending Time Series Project
+readr
+dplyr
+tidyr
+ggplot2
+forecast
+tseries
+TSA
+lmtest
+timeSeries

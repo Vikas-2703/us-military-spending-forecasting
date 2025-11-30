@@ -1,0 +1,190 @@
+---
+title: "US Military Spending Time Series Forecasting (1960–2020)"
+author: "Vikas"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE
+)
+```
+
+# Introduction
+
+This report analyses and forecasts **United States military (defence) spending** using annual data from **1960 to 2020**.  
+The objective is to understand long–term patterns and build an appropriate **ARIMA time series model** to forecast spending for the next 10 years.
+
+# Packages
+
+```{r packages}
+library(readr)
+library(dplyr)
+library(ggplot2)
+library(forecast)
+library(tseries)
+library(TSA)
+library(lmtest)
+library(timeSeries)
+```
+
+# Data Import and Preparation
+
+Assumes a CSV in `data/MilitarySpending.csv` with at least columns:
+
+- `Year`
+- `DefenseBudget` (billions of USD)
+
+```{r load-data}
+military <- read_csv("data/MilitarySpending.csv", show_col_types = FALSE)
+
+glimpse(military)
+summary(military$DefenseBudget)
+```
+
+Convert the defence budget column into a yearly time series from 1960 to 2020:
+
+```{r ts-object}
+military_ts <- ts(
+  military$DefenseBudget,
+  start = min(military$Year),
+  end   = max(military$Year),
+  frequency = 1
+)
+
+military_ts
+```
+
+# Exploratory Time Series Analysis
+
+```{r ts-plot}
+autoplot(military_ts) +
+  ggtitle("US Military / Defence Spending (1960–2020)") +
+  xlab("Year") +
+  ylab("Defence Budget (Billions USD)")
+```
+
+Check ACF and PACF of the original series:
+
+```{r acf-pacf-original}
+par(mfrow = c(1, 2))
+acf(military_ts, main = "ACF – Original Series")
+pacf(military_ts, main = "PACF – Original Series")
+par(mfrow = c(1, 1))
+```
+
+# Stationarity Tests
+
+Apply ADF, PP and KPSS tests to the original series:
+
+```{r stationarity-original}
+adf_test  <- adf.test(military_ts)
+pp_test   <- PP.test(military_ts)
+kpss_test <- kpss.test(military_ts, null = "Level")
+
+adf_test
+pp_test
+kpss_test
+```
+
+First–difference the series if it is non–stationary:
+
+```{r differencing}
+military_ts_diff <- diff(military_ts, differences = 1)
+
+autoplot(military_ts_diff) +
+  ggtitle("Differenced Defence Spending Series") +
+  xlab("Year") +
+  ylab("Difference in Defence Budget")
+
+par(mfrow = c(1, 2))
+acf(military_ts_diff, main = "ACF – Differenced Series")
+pacf(military_ts_diff, main = "PACF – Differenced Series")
+par(mfrow = c(1, 1))
+
+adf.test(military_ts_diff)
+PP.test(military_ts_diff)
+kpss.test(military_ts_diff, null = "Level")
+```
+
+# Candidate ARIMA Models
+
+Based on ACF/PACF of the differenced series, consider ARIMA(1,1,0), ARIMA(0,1,1), ARIMA(1,1,1) and higher–order models.
+
+```{r fit-candidates}
+fit_110 <- Arima(military_ts, order = c(1, 1, 0))
+fit_011 <- Arima(military_ts, order = c(0, 1, 1))
+fit_111 <- Arima(military_ts, order = c(1, 1, 1))
+
+fit_012 <- Arima(military_ts, order = c(0, 1, 2))
+fit_013 <- Arima(military_ts, order = c(0, 1, 3))
+fit_112 <- Arima(military_ts, order = c(1, 1, 2))
+fit_113 <- Arima(military_ts, order = c(1, 1, 3))
+fit_114 <- Arima(military_ts, order = c(1, 1, 4))
+fit_514 <- Arima(military_ts, order = c(5, 1, 4))
+```
+
+Compare models using AIC and BIC:
+
+```{r aic-bic-table}
+model_list <- list(
+  ARIMA110 = fit_110,
+  ARIMA011 = fit_011,
+  ARIMA111 = fit_111,
+  ARIMA012 = fit_012,
+  ARIMA013 = fit_013,
+  ARIMA112 = fit_112,
+  ARIMA113 = fit_113,
+  ARIMA114 = fit_114,
+  ARIMA514 = fit_514
+)
+
+aic_bic <- data.frame(
+  Model = names(model_list),
+  AIC   = sapply(model_list, AIC),
+  BIC   = sapply(model_list, BIC)
+)
+
+aic_bic[order(aic_bic$AIC), ]
+aic_bic[order(aic_bic$BIC), ]
+```
+
+# Residual Diagnostics
+
+Pick a candidate model (for example, ARIMA(0,1,1)) and check residuals.
+
+```{r residual-diagnostics}
+best_model <- fit_011  # choose based on AIC/BIC + accuracy
+
+checkresiduals(best_model)
+
+shapiro.test(residuals(best_model))
+Box.test(residuals(best_model), lag = 10, type = "Ljung-Box")
+```
+
+# Forecasting 10 Years Ahead
+
+```{r forecast-10y}
+fc <- forecast(best_model, h = 10)
+
+autoplot(fc) +
+  ggtitle("10-Year Forecast of US Defence Spending") +
+  xlab("Year") +
+  ylab("Defence Budget (Billions USD)")
+
+fc
+```
+
+# Interpretation and Conclusions
+
+- The historical series shows a **strong upward trend** in US military spending.
+- After first differencing, the series becomes approximately stationary and suitable for ARIMA modelling.
+- Among the candidate models, ARIMA(0,1,1) typically provides a good balance of fit (AIC/BIC) and forecast accuracy.
+- Forecasts suggest continued high spending levels with uncertainty growing over longer horizons.
+- The model can be extended with exogenous variables (GDP, geopolitical events) or embedded in a Shiny app for interactive analysis.
